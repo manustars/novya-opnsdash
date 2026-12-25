@@ -167,7 +167,12 @@ fn removing_a_peer_closes_its_forward() {
     let l = t.add_peer(peer(&k, 2)).unwrap();
     let _f = firewall(&t, k, 2, server_name("hello"), true);
     assert_eq!(read(l), "hello");
-    let endpoint = t.state(&tunnel::public_key(&k)).unwrap().endpoint;
+    // The state is refreshed every 250 ms: right after the first answer it may still be empty.
+    let mut endpoint = None;
+    wait("endpoint in the state", Duration::from_secs(3), || {
+        endpoint = t.state(&tunnel::public_key(&k)).unwrap().endpoint;
+        endpoint.is_some()
+    });
     t.remove_peer(&tunnel::public_key(&k));
     assert!(t.state(&tunnel::public_key(&k)).is_none());
     wait("forward closed", Duration::from_secs(2), || {
