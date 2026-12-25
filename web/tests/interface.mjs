@@ -39,10 +39,22 @@ const PASSWORD = 'a long sentence for the test';
 const errors = [];
 const fail = (m) => errors.push(m);
 const clean = (t) => (t ?? '').replace(/\s+/g, ' ').trim();
-/** An element (usually the whole page) does not scroll horizontally. */
+/** Waits for a condition: slow machines update the page a moment after the action. */
+async function eventually(condition, ms = 5000) {
+	for (const end = Date.now() + ms; ; await new Promise((ok) => setTimeout(ok, 50))) {
+		if (await condition()) return true;
+		if (Date.now() > end) return false;
+	}
+}
+/** An element (usually the whole page) does not scroll horizontally. Charts take their new width
+ *  just after the window changes size. */
 async function noScroll(place, element) {
-	const [sw, cw] = await element.evaluate((e) => [e.scrollWidth, e.clientWidth]);
-	if (sw > cw) fail(`${place}: horizontal scroll ${sw} > ${cw}`);
+	let sw, cw;
+	const fits = await eventually(async () => {
+		[sw, cw] = await element.evaluate((e) => [e.scrollWidth, e.clientWidth]);
+		return sw <= cw;
+	});
+	if (!fits) fail(`${place}: horizontal scroll ${sw} > ${cw}`);
 }
 
 function freePort() {
@@ -359,7 +371,7 @@ try {
 		// Back to step 2: key and secret from the file downloaded from OPNsense.
 		await p.getByRole('button', { name: 'Back' }).click();
 		await p.setInputFiles('#r-f', { name: 'fw-test-apikey.txt', mimeType: 'text/plain', buffer: Buffer.from(`key=${FAKE_KEY}\nsecret=${FAKE_SECRET}\n`) });
-		if ((await p.inputValue('#r-s')) !== FAKE_SECRET) fail('the API key file did not fill in the secret');
+		if (!(await eventually(async () => (await p.inputValue('#r-s')) === FAKE_SECRET))) fail('the API key file did not fill in the secret');
 		await p.getByRole('button', { name: 'Read the certificate' }).click();
 		await p.getByRole('button', { name: 'Approve and register' }).click();
 		// 4. Done, with the checks.
@@ -819,8 +831,7 @@ try {
 		await p.setViewportSize({ width: 390, height: 844 });
 		for (const t of ['dark', 'light']) {
 			await p.getByTestId('hero').waitFor();
-			const [sw, cw] = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-			if (sw > cw) fail(`Overview (390 px, ${t}): horizontal scroll ${sw} > ${cw}`);
+			await noScroll(`Overview (390 px, ${t})`, p.locator('html'));
 			await p.screenshot({ path: join(shots, `overview-phone-${t}.png`), fullPage: true });
 			await p.getByTestId('theme').click();
 		}
@@ -860,8 +871,7 @@ try {
 		// Management at 390 px: no horizontal scroll.
 		await p.setViewportSize({ width: 390, height: 844 });
 		await p.getByRole('button', { name: 'Replace the API key' }).click();
-		const [sw, cw] = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-		if (sw > cw) fail(`firewall details (390 px): horizontal scroll ${sw} > ${cw}`);
+		await noScroll(`firewall details (390 px)`, p.locator('html'));
 		await p.screenshot({ path: join(shots, 'firewall-management-phone.png'), fullPage: true });
 		await p.getByRole('button', { name: 'Cancel' }).click();
 		await p.setViewportSize({ width: 1280, height: 800 });
@@ -959,11 +969,7 @@ try {
 		for (const [href] of PAGES) {
 			await p2.goto(base + href, { waitUntil: 'networkidle' });
 			await p2.locator('main h1').waitFor();
-			const [sw, cw] = await p2.evaluate(() => [
-				document.documentElement.scrollWidth,
-				document.documentElement.clientWidth
-			]);
-			if (sw > cw) fail(`${href} (${t}, 390 px): horizontal scroll ${sw} > ${cw}`);
+			await noScroll(`${href} (${t}, 390 px)`, p2.locator('html'));
 		}
 		await p2.goto(base + '/', { waitUntil: 'networkidle' });
 		await p2.screenshot({ path: join(shots, `phone-${t}.png`), fullPage: true });
@@ -1170,8 +1176,7 @@ try {
 	// The Direct connection can still be chosen.
 	await pt.getByRole('button', { name: /^Direct/ }).click();
 	await pt.getByTestId('prepare').waitFor();
-	const [sw, cw] = await pt.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-	if (sw > cw) fail(`registration: horizontal scroll ${sw} > ${cw}`);
+	await noScroll(`registration`, pt.locator('html'));
 
 	// Removal of a Tunnel firewall: afterwards, the --remove command to run on the firewall.
 	await pt.goto(base + '/firewall', { waitUntil: 'networkidle' });
